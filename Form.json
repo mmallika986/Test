@@ -1,0 +1,40 @@
+{
+  "fields": [
+    {
+      "name": "firstName",
+      "type": "string",
+      "label": "First Name",
+      "required": true
+    },
+    {
+      "name": "lastName",
+      "type": "string",
+      "label": "Last Name",
+      "required": true
+    },
+    {
+      "name": "email",
+      "type": "string",
+      "label": "Email Address",
+      "required": true
+    },
+    {
+      "name": "password",
+      "type": "string",
+      "label": "Password",
+      "required": true,
+      "validation": [
+        {
+          "minLength": 8
+        },
+        {
+          "pattern": "^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d]{8,}$",
+          "message": "Password must be at least 8 characters long and include both letters and numbers."
+        }
+      ]
+    }
+  ],
+  "submitButton": {
+    "label": "Register"
+  }
+}
