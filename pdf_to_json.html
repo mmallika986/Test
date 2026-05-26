@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF to JSON Converter</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        
+        .upload-section {
+            margin-bottom: 30px;
+        }
+        
+        .file-input-wrapper {
+            position: relative;
+            display: inline-block;
+            width: 100%;
+        }
+        
+        input[type="file"] {
+            display: none;
+        }
+        
+        .file-input-label {
+            display: block;
+            padding: 20px;
+            background: #f5f5f5;
+            border: 2px dashed #667eea;
+            border-radius: 8px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            color: #667eea;
+            font-weight: 500;
+        }
+        
+        .file-input-label:hover {
+            background: #f0f0f0;
+            border-color: #764ba2;
+        }
+        
+        .file-name {
+            margin-top: 10px;
+            color: #666;
+            font-size: 14px;
+        }
+        
+        .status {
+            padding: 15px;
+            background: #f0f0f0;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            display: none;
+            font-size: 14px;
+        }
+        
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+            display: block;
+        }
+        
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+            display: block;
+        }
+        
+        .status.loading {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+            display: block;
+        }
+        
+        .output-section {
+            display: none;
+            margin-top: 30px;
+        }
+        
+        .output-section.show {
+            display: block;
+        }
+        
+        textarea {
+            width: 100%;
+            height: 250px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            resize: vertical;
+        }
+        
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+        
+        button {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.3s;
+            font-size: 14px;
+        }
+        
+        .btn-copy {
+            background: #667eea;
+            color: white;
+        }
+        
+        .btn-copy:hover {
+            background: #5568d3;
+        }
+        
+        .btn-download {
+            background: #764ba2;
+            color: white;
+        }
+        
+        .btn-download:hover {
+            background: #63408a;
+        }
+        
+        .btn-reset {
+            background: #e9ecef;
+            color: #495057;
+        }
+        
+        .btn-reset:hover {
+            background: #dee2e6;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📄 PDF to JSON Converter</h1>
+        <p class="subtitle">No installation needed - works directly in your browser</p>
+        
+        <div class="upload-section">
+            <div class="file-input-wrapper">
+                <label for="pdf-file" class="file-input-label">
+                    Click to select PDF file or drag & drop
+                </label>
+                <input type="file" id="pdf-file" accept=".pdf">
+                <div class="file-name" id="file-name"></div>
+            </div>
+        </div>
+        
+        <div class="status" id="status"></div>
+        
+        <div class="output-section" id="output-section">
+            <h3 style="margin-bottom: 15px; color: #333;">JSON Output:</h3>
+            <textarea id="json-output" readonly></textarea>
+            <div class="button-group">
+                <button class="btn-copy" onclick="copyToClipboard()">📋 Copy to Clipboard</button>
+                <button class="btn-download" onclick="downloadJson()">⬇️ Download JSON</button>
+                <button class="btn-download" onclick="downloadFormioSchema()">📋 Download form.io Schema</button>
+                <button class="btn-reset" onclick="resetForm()">🔄 Reset</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        
+        let currentJsonData = null;
+        let currentFileName = '';
+        
+        // Handle file selection
+        document.getElementById('pdf-file').addEventListener('change', handleFileSelect);
+        
+        // Drag and drop
+        document.querySelector('.file-input-label').addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.target.style.background = '#f0f0f0';
+        });
+        
+        document.querySelector('.file-input-label').addEventListener('dragleave', (e) => {
+            e.target.style.background = '#f5f5f5';
+        });
+        
+        document.querySelector('.file-input-label').addEventListener('drop', (e) => {
+            e.preventDefault();
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                document.getElementById('pdf-file').files = files;
+                handleFileSelect({ target: { files: files } });
+            }
+        });
+        
+        async function handleFileSelect(event) {
+            const file = event.target.files[0];
+            
+            if (!file) return;
+            
+            if (file.type !== 'application/pdf') {
+                showStatus('Please select a valid PDF file', 'error');
+                return;
+            }
+            
+            currentFileName = file.name;
+            document.getElementById('file-name').textContent = `Selected: ${file.name}`;
+            showStatus('🔄 Processing PDF...', 'loading');
+            
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                
+                let fullText = '';
+                let formFields = [];
+                
+                // Extract text and form fields from all pages
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const textContent = await page.getTextContent();
+                    const pageText = textContent.items.map(item => item.str).join(' ');
+                    fullText += pageText + '\n';
+                }
+                
+                // Try to extract form fields
+                let businessRules = [];
+                try {
+                    const fields = await pdf.getFieldObjects();
+                    if (fields) {
+                        formFields = Object.keys(fields).map(key => {
+                            const field = fields[key];
+                            
+                            // Determine field type - multiple strategies
+                            let fieldType = 'text'; // default
+                            
+                            // Strategy 1: Check explicit type property
+                            if (field.type) {
+                                fieldType = inferFieldType(key, field);
+                            } 
+                            // Strategy 2: Check field structure/properties
+                            else if (field.flags) {
+                                // PDF form field flags: bit 17 = pushbutton, bit 18 = radio, bit 19 = checkbox
+                                const flags = field.flags;
+                                if (flags & (1 << 16)) { // Radio button
+                                    fieldType = 'radio';
+                                } else if (flags & (1 << 17)) { // Pushbutton
+                                    fieldType = 'checkbox';
+                                } else if (flags & (1 << 18)) { // Checkbox flag
+                                    fieldType = 'checkbox';
+                                } else {
+                                    fieldType = inferFieldType(key, field);
+                                }
+                            }
+                            // Strategy 3: Use name inference
+                            else {
+                                fieldType = inferFieldType(key, field);
+                            }
+                            
+                            return {
+                                name: key,
+                                type: fieldType,
+                                value: field.value || '',
+                                defaultValue: field.defaultValue || '',
+                                options: field.options || undefined
+                            };
+                        });
+                    }
+                } catch (e) {
+                    // If form extraction fails, parse text to find common form patterns
+                    const parsed = parseFormFieldsFromText(fullText);
+                    formFields = parsed.fields;
+                    businessRules = parsed.rules;
+                }
+                
+                // Extract business rules if not already extracted
+                if (businessRules.length === 0) {
+                    businessRules = extractBusinessRules(fullText);
+                }
+                
+                // Create JSON object
+                currentJsonData = {
+                    fileName: file.name,
+                    fileSize: (file.size / 1024).toFixed(2) + ' KB',
+                    extractedAt: new Date().toISOString(),
+                    pdfMetadata: {
+                        numPages: pdf.numPages,
+                        fingerprint: pdf.fingerprint
+                    },
+                    formFields: formFields.length > 0 ? formFields : [],
+                    businessRules: businessRules.length > 0 ? businessRules : [],
+                    content: {
+                        text: fullText.trim(),
+                        characterCount: fullText.length,
+                        wordCount: fullText.split(/\s+/).length
+                    }
+                };
+                
+                // Display JSON
+                document.getElementById('json-output').value = JSON.stringify(currentJsonData, null, 2);
+                document.getElementById('output-section').classList.add('show');
+                showStatus('✓ PDF converted successfully!', 'success');
+                
+            } catch (error) {
+                showStatus(`Error: ${error.message}`, 'error');
+                console.error(error);
+            }
+        }
+        
+        function showStatus(message, type) {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = message;
+            statusEl.className = `status ${type}`;
+        }
+        
+        function copyToClipboard() {
+            const textarea = document.getElementById('json-output');
+            textarea.select();
+            document.execCommand('copy');
+            showStatus('✓ Copied to clipboard!', 'success');
+            setTimeout(() => showStatus('', ''), 2000);
+        }
+        
+        function downloadJson() {
+            const dataStr = JSON.stringify(currentJsonData, null, 2);
+            const dataBlob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(dataBlob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = currentFileName.replace('.pdf', '') + '_output.json';
+            link.click();
+            URL.revokeObjectURL(url);
+            showStatus('✓ JSON downloaded!', 'success');
+            setTimeout(() => showStatus('', ''), 2000);
+        }
+        
+        function downloadFormioSchema() {
+            const formioSchema = convertToFormioSchema(currentJsonData);
+            const dataStr = JSON.stringify(formioSchema, null, 2);
+            const dataBlob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(dataBlob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = currentFileName.replace('.pdf', '') + '_formio_schema.json';
+            link.click();
+            URL.revokeObjectURL(url);
+            showStatus('✓ form.io schema downloaded!', 'success');
+            setTimeout(() => showStatus('', ''), 2000);
+        }
+        
+        function convertToFormioSchema(pdfData) {
+            const components = [];
+            
+            // Only include actual form fields (not pure structural containers)
+            const meaningfulFieldPatterns = [
+                /email/i, /phone/i, /date/i, /checkbox/i, /radio/i, /select/i,
+                /name/i, /address/i, /city/i, /state/i, /zip/i, /number/i,
+                /check/i, /option/i, /textarea/i, /comment/i, /signature/i,
+                /age/i, /gender/i, /ssn/i, /title/i, /department/i, /bool/i
+            ];
+            
+            // Fields to completely exclude (pure structural)
+            const excludePatterns = [
+                /^page\d+$/i,
+                /^table\d+$/i,
+                /^row\d+$/i,
+                /^topmostsubform$/i,
+                /^\#subform$/i,
+                /\.page\[/i,
+                /\.table\[/i,
+                /\.row\[/i
+            ];
+            
+            const formFields = pdfData.formFields.filter(field => {
+                const name = field.name;
+                // Check if it should be excluded
+                if (excludePatterns.some(pattern => pattern.test(name))) {
+                    return false;
+                }
+                // Include if it's a meaningful field OR if it's a checkbox/radio (not just text)
+                return meaningfulFieldPatterns.some(pattern => pattern.test(name)) || 
+                       field.type === 'checkbox' || field.type === 'radio' || field.type === 'select';
+            });
+            
+            // Build a map of field names to their rules for easier lookup
+            const fieldRulesMap = {};
+            if (pdfData.businessRules && pdfData.businessRules.length > 0) {
+                pdfData.businessRules.forEach(rule => {
+                    const fieldName = extractFieldNameFromRule(rule.rule);
+                    if (fieldName) {
+                        if (!fieldRulesMap[fieldName]) {
+                            fieldRulesMap[fieldName] = [];
+                        }
+                        fieldRulesMap[fieldName].push(rule);
+                    }
+                });
+            }
+            
+            formFields.forEach((field, index) => {
+                const relatedRules = fieldRulesMap[field.name] || [];
+                const component = createFormioComponent(field, index, relatedRules);
+                if (component) {
+                    components.push(component);
+                }
+            });
+            
+            // Create form.io schema structure with enhanced features
+            const formioSchema = {
+                display: 'form',
+                title: pdfData.fileName.replace('.pdf', ''),
+                name: pdfData.fileName.replace('.pdf', '').replace(/\s+/g, '_').toLowerCase(),
+                path: pdfData.fileName.replace('.pdf', '').replace(/\s+/g, '_').toLowerCase(),
+                type: 'form',
+                tags: ['PDF', 'Converted from PDF'],
+                created: pdfData.extractedAt,
+                modified: pdfData.extractedAt,
+                components: components,
+                settings: {
+                    pdf: {
+                        source: pdfData.fileName,
+                        pages: pdfData.pdfMetadata.numPages,
+                        extractedAt: pdfData.extractedAt
+                    }
+                },
+                // Keep business rules as metadata for reference
+                ...(pdfData.businessRules && pdfData.businessRules.length > 0 && {
+                    businessRules: pdfData.businessRules
+                })
+            };
+            
+            return formioSchema;
+        }
+        
+        function createFormioComponent(field, index, relatedRules = []) {
+            const baseComponent = {
+                type: mapPdfTypeToFormio(field.type),
+                key: sanitizeKey(field.name),
+                label: cleanLabel(field.name),
+                placeholder: field.type !== 'checkbox' && field.type !== 'radio' ? 
+                    `Enter ${cleanLabel(field.name).toLowerCase()}` : '',
+                tooltip: field.name,
+                tabindex: index,
+                protected: false,
+                persistent: true,
+                validate: {
+                    required: false
+                },
+                autofocus: false,
+                hidden: false,
+                clearOnHide: true,
+                disabled: false,
+                tableView: field.type === 'text'
+            };
+            
+            // Apply business rules to component
+            let component = {
+                ...baseComponent
+            };
+            
+            // Check if field should be required based on rules
+            if (relatedRules.some(r => /required|mandatory/i.test(r.rule))) {
+                component.validate.required = true;
+            }
+            
+            // Add conditional logic if rules define visibility
+            const conditionalRules = relatedRules.filter(r => /if|depends|only\s+if/i.test(r.rule));
+            if (conditionalRules.length > 0) {
+                const conditionalLogic = parseConditionalRules(conditionalRules);
+                if (conditionalLogic) {
+                    component.conditional = conditionalLogic;
+                }
+            }
+            
+            // Type-specific configurations
+            switch (field.type) {
+                case 'checkbox':
+                    const checkboxConfig = {
+                        ...component,
+                        type: 'checkbox',
+                        defaultValue: field.value === 'Yes' || field.value === 'true' || field.value === 1 || field.value === true,
+                        inputType: 'checkbox'
+                    };
+                    delete checkboxConfig.placeholder;
+                    return checkboxConfig;
+                    
+                case 'radio':
+                    const radioOptions = field.options && field.options.length > 0 ? 
+                        field.options.map(opt => ({
+                            label: opt,
+                            value: opt.toLowerCase().replace(/\s+/g, '_')
+                        })) : 
+                        [
+                            { label: 'Yes', value: 'yes' },
+                            { label: 'No', value: 'no' }
+                        ];
+                    return {
+                        ...component,
+                        type: 'radio',
+                        values: radioOptions,
+                        defaultValue: field.value || '',
+                        inline: false
+                    };
+                    
+                case 'select':
+                    const selectOptions = field.options && field.options.length > 0 ? 
+                        field.options.map(opt => ({
+                            label: opt,
+                            value: opt.toLowerCase().replace(/\s+/g, '_')
+                        })) : 
+                        [
+                            { label: 'Select an option', value: '' },
+                            { label: 'Option 1', value: 'option_1' },
+                            { label: 'Option 2', value: 'option_2' }
+                        ];
+                    return {
+                        ...component,
+                        type: 'select',
+                        data: {
+                            values: selectOptions
+                        },
+                        defaultValue: field.value || '',
+                        searchEnabled: true,
+                        clearable: true
+                    };
+                    
+                case 'date':
+                    return {
+                        ...component,
+                        type: 'datetime',
+                        format: 'yyyy-MM-dd',
+                        displayFormat: 'yyyy-MM-dd',
+                        defaultValue: field.value || '',
+                        enableDate: true,
+                        enableTime: false
+                    };
+                    
+                case 'textarea':
+                    const textareaConfig = {
+                        ...component,
+                        type: 'textarea',
+                        rows: 4,
+                        validate: {
+                            ...component.validate,
+                            maxLength: 1000
+                        }
+                    };
+                    // Apply max length from rules if found
+                    const maxLengthRule = relatedRules.find(r => /max|maximum/i.test(r.rule));
+                    if (maxLengthRule) {
+                        const match = maxLengthRule.rule.match(/\d+/);
+                        if (match) {
+                            textareaConfig.validate.maxLength = parseInt(match[0]);
+                        }
+                    }
+                    return textareaConfig;
+                    
+                case 'email':
+                    return {
+                        ...component,
+                        type: 'email',
+                        inputType: 'email',
+                        validate: {
+                            ...component.validate,
+                            pattern: '^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$'
+                        }
+                    };
+                    
+                case 'phone':
+                    return {
+                        ...component,
+                        type: 'phoneNumber',
+                        inputType: 'tel',
+                        mask: '(999) 999-9999'
+                    };
+                    
+                case 'number':
+                    const numberConfig = {
+                        ...component,
+                        type: 'number',
+                        inputType: 'number',
+                        defaultValue: ''
+                    };
+                    // Apply min/max constraints from rules
+                    const minRule = relatedRules.find(r => /min(?:imum)?/i.test(r.rule));
+                    const maxRule = relatedRules.find(r => /max(?:imum)?/i.test(r.rule));
+                    if (minRule) {
+                        const match = minRule.rule.match(/\d+/);
+                        if (match) {
+                            numberConfig.validate.min = parseInt(match[0]);
+                        }
+                    }
+                    if (maxRule) {
+                        const match = maxRule.rule.match(/\d+/);
+                        if (match) {
+                            numberConfig.validate.max = parseInt(match[0]);
+                        }
+                    }
+                    return numberConfig;
+                    
+                case 'password':
+                    return {
+                        ...component,
+                        type: 'password',
+                        inputType: 'password',
+                        protected: true
+                    };
+                    
+                default:
+                    return {
+                        ...component,
+                        type: 'textfield',
+                        inputType: 'text'
+                    };
+            }
+        }
+        
+        function extractFieldNameFromRule(rule) {
+            // Extract field name from rule text
+            const patterns = [
+                /^([A-Za-z\s]+):\s/,
+                /^([A-Za-z\s]+)\s+(?:field|is|must|should)/i,
+                /^([A-Za-z\s]+)\s+(?:required|mandatory)/i
+            ];
+            
+            for (const pattern of patterns) {
+                const match = rule.match(pattern);
+                if (match) {
+                    return match[1].trim();
+                }
+            }
+            return null;
+        }
+        
+        function parseConditionalRules(rules) {
+            // Parse conditional rules and return form.io conditional logic
+            // Example: "If Department is IT, then Technical Skills is Required"
+            
+            if (!rules || rules.length === 0) return null;
+            
+            const conditionals = [];
+            
+            rules.forEach(rule => {
+                const ruleText = rule.rule;
+                
+                // Match "If X is Y then Z" patterns
+                const ifThenMatch = ruleText.match(/If\s+([^\s,]+)\s+(?:is|=)\s+([^,]+),\s+then\s+([^\.]+)/i);
+                if (ifThenMatch) {
+                    const [, fieldName, value, consequence] = ifThenMatch;
+                    conditionals.push({
+                        show: !consequence.toLowerCase().includes('hidden'),
+                        when: sanitizeKey(fieldName.trim()),
+                        eq: value.trim().toLowerCase().replace(/\s+/g, '_')
+                    });
+                }
+                
+                // Match "Depends on" patterns
+                const dependsMatch = ruleText.match(/Depends on:\s*([^\n.]+)/i);
+                if (dependsMatch) {
+                    const depField = dependsMatch[1].trim();
+                    conditionals.push({
+                        show: true,
+                        when: sanitizeKey(depField),
+                        ne: ''
+                    });
+                }
+                
+                // Match "Only if" patterns
+                const onlyIfMatch = ruleText.match(/Only\s+if:\s*([^\n.]+)/i);
+                if (onlyIfMatch) {
+                    const condition = onlyIfMatch[1].trim();
+                    conditionals.push({
+                        show: true,
+                        when: sanitizeKey(condition.split(/\s+/)[0]),
+                        ne: ''
+                    });
+                }
+            });
+            
+            // Return the first conditional logic if any
+            return conditionals.length > 0 ? conditionals[0] : null;
+        }
+        
+        function mapPdfTypeToFormio(pdfType) {
+            const typeMap = {
+                'text': 'textfield',
+                'checkbox': 'checkbox',
+                'radio': 'radio',
+                'select': 'select',
+                'date': 'datetime',
+                'textarea': 'textarea',
+                'email': 'email',
+                'password': 'password',
+                'phone': 'phoneNumber',
+                'number': 'number'
+            };
+            return typeMap[pdfType] || 'textfield';
+        }
+        
+        function sanitizeKey(name) {
+            // Remove brackets, special chars and convert to valid key format
+            return name
+                .replace(/[\[\]\#\.\(\)]/g, '_')
+                .replace(/\s+/g, '_')
+                .toLowerCase()
+                .replace(/_+/g, '_')
+                .replace(/^_|_$/g, '');
+        }
+        
+        function cleanLabel(name) {
+            // Convert field names to readable labels
+            return name
+                .replace(/[\[\]\#\.\(\)]/g, '')
+                .replace(/_/g, ' ')
+                .replace(/\[[0-9]+\]/g, '')
+                .trim()
+                .split(' ')
+                .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+                .join(' ');
+        }
+        
+        function resetForm() {
+            document.getElementById('pdf-file').value = '';
+            document.getElementById('file-name').textContent = '';
+            document.getElementById('json-output').value = '';
+            document.getElementById('output-section').classList.remove('show');
+            document.getElementById('status').className = 'status';
+            currentJsonData = null;
+            currentFileName = '';
+        }
+        
+        function inferFieldType(fieldName, fieldObj) {
+            const name = fieldName.toLowerCase();
+            
+            // Check field object properties
+            if (fieldObj.kids && fieldObj.kids.length > 0) {
+                return 'group'; // Contains child fields
+            }
+            
+            // Check for button/checkbox indicators in field object
+            if (fieldObj.AS) {
+                // AS property indicates appearance state (typical for buttons/checkboxes)
+                const appearance = String(fieldObj.AS).toLowerCase();
+                if (appearance === 'off' || appearance === 'yes' || appearance === 'on') {
+                    return 'checkbox';
+                }
+            }
+            
+            // Check PDF field type property
+            if (fieldObj.type) {
+                const pdfType = String(fieldObj.type).toLowerCase().trim();
+                
+                if (pdfType.includes('btn') || pdfType === 'button') {
+                    return 'checkbox';
+                }
+                if (pdfType === 'tx' || pdfType.includes('text')) {
+                    return 'text';
+                }
+                if (pdfType === 'ch' || pdfType.includes('choice')) {
+                    return 'select';
+                }
+            }
+            
+            // Check field value for checkbox indicators
+            if (fieldObj.V !== undefined && fieldObj.V !== null) {
+                const value = String(fieldObj.V).toLowerCase();
+                if (value === 'yes' || value === 'no' || value === 'on' || value === 'off' || 
+                    fieldObj.V === 1 || fieldObj.V === 0 || fieldObj.V === true || fieldObj.V === false) {
+                    return 'checkbox';
+                }
+            }
+            
+            // Check default value for checkbox indicators
+            if (fieldObj.DV !== undefined && fieldObj.DV !== null) {
+                const defaultValue = String(fieldObj.DV).toLowerCase();
+                if (defaultValue === 'yes' || defaultValue === 'no' || defaultValue === 'on' || defaultValue === 'off') {
+                    return 'checkbox';
+                }
+            }
+            
+            // Infer from field name patterns - more aggressive
+            if (name.match(/check|chk|bool|flag|toggle|approved|agreed|confirmed|verified|accepted/i)) {
+                return 'checkbox';
+            }
+            if (name.includes('radio') || name.includes('option') || name.match(/choice|select/i)) {
+                return 'radio';
+            }
+            if (name.includes('dropdown') || name.includes('select') || name.includes('combo') || name.includes('choice')) {
+                return 'select';
+            }
+            if (name.includes('date') || name.match(/\bdate|dob|birth|effective/i)) {
+                return 'date';
+            }
+            if (name.includes('email') || name.match(/\bemail|mail|address/i)) {
+                return 'email';
+            }
+            if (name.includes('phone') || name.includes('tel') || name.match(/\bphone|telephone|mobile|cell/i)) {
+                return 'phone';
+            }
+            if (name.includes('number') || name.includes('num') || name.includes('quantity') || name.match(/\b#|count|total|amount/i)) {
+                return 'number';
+            }
+            if (name.includes('textarea') || name.includes('comments') || name.includes('notes') || name.match(/comment|description|message|remarks/i)) {
+                return 'textarea';
+            }
+            if (name.includes('password') || name.includes('pwd') || name.match(/\bpass|secret/i)) {
+                return 'password';
+            }
+            
+            // Table/Row components are containers
+            if (name.match(/table|row|subform|section|panel|group/i)) {
+                return 'container';
+            }
+            
+            // Page elements
+            if (name.match(/\bpage|form/i)) {
+                return 'container';
+            }
+            
+            // Default to text
+            return 'text';
+        }
+        
+        function parseFormFieldsFromText(text) {
+            const fields = [];
+            const rules = [];
+            
+            // Enhanced field detection patterns
+            const fieldPatterns = [
+                // Text input fields: Name: _____ or Name: [ ]
+                { regex: /([A-Za-z\s]+):\s*(?:_{3,}|\[\s*\]|_+)/g, type: 'text' },
+                // Email, Phone, Date, etc with specific formatting
+                { regex: /(Email|Phone|Telephone|Address|City|State|ZIP|Date|Name|Title|Department):\s*(?:_{3,}|\[\s*\]|_+)/gi, type: 'text' },
+                // Checkboxes: [X] or [ ] Label
+                { regex: /\s*\[[\sXx✓]\]\s+([^\n\[]+?)(?=\n|$|\s{2,})/gm, type: 'checkbox' },
+                // Radio buttons: (X) or ( ) Label
+                { regex: /\s*\([\sXx✓]\)\s+([^\n\(]+?)(?=\n|$|\s{2,})/gm, type: 'radio' },
+                // Dropdown/Select fields: Select one:
+                { regex: /Select\s+(?:one|all):\s*([^\n]+)/gi, type: 'select' }
+            ];
+            
+            const seenFields = new Set();
+            
+            fieldPatterns.forEach(pattern => {
+                let match;
+                const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
+                while ((match = regex.exec(text)) !== null) {
+                    const fieldName = match[1] ? match[1].trim() : match[0].trim();
+                    if (fieldName && !seenFields.has(fieldName) && fieldName.length < 100 && fieldName.length > 2) {
+                        seenFields.add(fieldName);
+                        fields.push({
+                            name: fieldName,
+                            type: pattern.type,
+                            value: '',
+                            options: pattern.type === 'select' || pattern.type === 'checkbox' || pattern.type === 'radio' ? 
+                                fieldName.split(/,|or|and/).map(o => o.trim()).filter(o => o) : undefined
+                        });
+                    }
+                }
+            });
+            
+            return { fields, rules };
+        }
+        
+        function extractBusinessRules(text) {
+            const rules = [];
+            
+            // Common business rule patterns
+            const rulePatterns = [
+                // Required field indicators
+                /([A-Za-z\s]+)\s+\*|Required:\s*([A-Za-z\s]+)/gi,
+                // Conditional logic
+                /If\s+([^,]+),\s+then\s+([^\n.]+)/gi,
+                // Must/Should statements
+                /Must\s+([^\n.]+)/gi,
+                // Mandatory fields
+                /Mandatory:\s*([^\n]+)/gi,
+                // Valid values / Format
+                /(?:Valid values|Format|Pattern):\s*([^\n]+)/gi,
+                // Dependency rules
+                /Depends on:\s*([^\n]+)/gi,
+                // Min/Max constraints
+                /(Min|Max|Maximum|Minimum)(?:imum)?\s+(?:length|value|items?):\s*([^\n]+)/gi,
+                // Date format constraints
+                /(Date|Time)\s+(?:format|pattern):\s*([^\n]+)/gi,
+                // Only if / Only for
+                /Only\s+(?:if|for):\s*([^\n]+)/gi
+            ];
+            
+            const seenRules = new Set();
+            
+            rulePatterns.forEach(pattern => {
+                let match;
+                const regex = new RegExp(pattern.source, pattern.flags);
+                while ((match = regex.exec(text)) !== null) {
+                    let rule = '';
+                    if (match[2]) {
+                        rule = `${match[1]}: ${match[2]}`;
+                    } else {
+                        rule = match[0].trim();
+                    }
+                    
+                    if (rule && !seenRules.has(rule) && rule.length > 5 && rule.length < 200) {
+                        seenRules.add(rule);
+                        rules.push({
+                            rule: rule,
+                            category: categorizeRule(rule)
+                        });
+                    }
+                }
+            });
+            
+            return rules;
+        }
+        
+        function categorizeRule(rule) {
+            // Categorize the business rule
+            if (/required|mandatory|\*/i.test(rule)) return 'Required Field';
+            if (/if|then|depends|only\s+if/i.test(rule)) return 'Conditional';
+            if (/min|max|minimum|maximum|length|value/i.test(rule)) return 'Constraint';
+            if (/date|time|format|pattern/i.test(rule)) return 'Format';
+            if (/valid\s+values|only|select/i.test(rule)) return 'Value Restriction';
+            return 'General';
+        }
+    </script>
+</body>
+</html>
